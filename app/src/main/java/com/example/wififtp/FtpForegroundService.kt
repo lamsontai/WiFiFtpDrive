@@ -27,6 +27,8 @@ class FtpForegroundService : Service() {
         const val EXTRA_PORT = "EXTRA_PORT"
         const val EXTRA_USER = "EXTRA_USER"
         const val EXTRA_PASS = "EXTRA_PASS"
+        const val EXTRA_HOME_DIR = "EXTRA_HOME_DIR"
+        const val EXTRA_ALLOW_WRITE = "EXTRA_ALLOW_WRITE"
         var isRunning = false
     }
 
@@ -36,7 +38,11 @@ class FtpForegroundService : Service() {
                 val port = intent.getIntExtra(EXTRA_PORT, 2121)
                 val username = intent.getStringExtra(EXTRA_USER) ?: "admin"
                 val password = intent.getStringExtra(EXTRA_PASS) ?: "123456"
-                startFtp(port, username, password)
+                val homeDir = intent.getStringExtra(EXTRA_HOME_DIR)
+                    ?: Environment.getExternalStorageDirectory().absolutePath
+                val allowWrite = intent.getBooleanExtra(EXTRA_ALLOW_WRITE, true)
+
+                startFtp(port, username, password, homeDir, allowWrite)
             }
             ACTION_STOP -> {
                 stopFtp()
@@ -46,13 +52,20 @@ class FtpForegroundService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun startFtp(port: Int, username: String, password: String) {
+    private fun startFtp(
+        port: Int,
+        username: String,
+        password: String,
+        homeDir: String,
+        allowWrite: Boolean
+    ) {
         if (isRunning) return
 
         createNotificationChannel()
+        val permText = if (allowWrite) "Đọc & Ghi" else "Chỉ đọc"
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("FTP Server dang chay")
-            .setContentText("Cong: $port | User: $username")
+            .setContentTitle("FTP Server đang chạy ($permText)")
+            .setContentText("Cổng: $port | User: $username")
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setOngoing(true)
             .build()
@@ -66,11 +79,17 @@ class FtpForegroundService : Service() {
             }
             serverFactory.addListener("default", listenerFactory.createListener())
 
+            val userAuthorities = if (allowWrite) {
+                listOf<Authority>(WritePermission())
+            } else {
+                emptyList()
+            }
+
             val user = BaseUser().apply {
                 name = username
                 this.password = password
-                homeDirectory = Environment.getExternalStorageDirectory().absolutePath
-                authorities = listOf<Authority>(WritePermission())
+                homeDirectory = homeDir
+                authorities = userAuthorities
             }
 
             serverFactory.userManager.save(user)
@@ -100,7 +119,7 @@ class FtpForegroundService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Dich vu chia se FTP",
+                "Dịch vụ chia sẻ FTP",
                 NotificationManager.IMPORTANCE_LOW
             )
             val manager = getSystemService(NotificationManager::class.java)
