@@ -9,11 +9,14 @@ import android.os.Build
 import android.os.Environment
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import org.apache.ftpserver.DataConnectionConfigurationFactory
 import org.apache.ftpserver.FtpServer
 import org.apache.ftpserver.FtpServerFactory
 import org.apache.ftpserver.ftplet.Authority
 import org.apache.ftpserver.listener.ListenerFactory
 import org.apache.ftpserver.usermanager.impl.BaseUser
+import org.apache.ftpserver.usermanager.impl.ConcurrentLoginPermission
+import org.apache.ftpserver.usermanager.impl.TransferRatePermission
 import org.apache.ftpserver.usermanager.impl.WritePermission
 
 class FtpForegroundService : Service() {
@@ -74,15 +77,25 @@ class FtpForegroundService : Service() {
 
         try {
             val serverFactory = FtpServerFactory()
+
+            // Cấu hình dải cổng Passive ổn định cho Windows Explorer
+            val dataConfigFactory = DataConnectionConfigurationFactory().apply {
+                passivePorts = "2200-2250"
+            }
+
             val listenerFactory = ListenerFactory().apply {
                 this.port = port
+                dataConnectionConfiguration = dataConfigFactory.createDataConnectionConfiguration()
             }
             serverFactory.addListener("default", listenerFactory.createListener())
 
-            val userAuthorities = if (allowWrite) {
-                listOf<Authority>(WritePermission())
-            } else {
-                emptyList()
+            // Cấp đầy đủ bộ quyền (Ghi + Đăng nhập đồng thời + Tốc độ truyền tải không giới hạn)
+            val userAuthorities = mutableListOf<Authority>(
+                ConcurrentLoginPermission(10, 10),
+                TransferRatePermission(0, 0)
+            )
+            if (allowWrite) {
+                userAuthorities.add(WritePermission())
             }
 
             val user = BaseUser().apply {
@@ -90,6 +103,7 @@ class FtpForegroundService : Service() {
                 this.password = password
                 homeDirectory = homeDir
                 authorities = userAuthorities
+                enabled = true
             }
 
             serverFactory.userManager.save(user)
